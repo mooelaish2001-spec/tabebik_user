@@ -2757,6 +2757,13 @@ class _SplashState extends State<SplashScreen> with SingleTickerProviderStateMix
                     child: Text.rich(TextSpan(text: 'لديك حساب؟ ', style: t(13, w: FontWeight.w500, c: kGrey), children: [TextSpan(text: 'تسجيل الدخول', style: t(13, c: kRed))])),
                   ),
                 ),
+                Tap(
+                  onTap: () => home(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Text('تجربة التطبيق كزائر (تخطي التسجيل مؤقتاً)', style: t(13, c: kRed, w: FontWeight.w700)),
+                  ),
+                ),
               ]),
             ),
           ),
