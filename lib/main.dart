@@ -3099,14 +3099,15 @@ Future<void> photoSheet(BuildContext c) async {
   );
 }
 
-/// شاشات الحجز لا تُفتح للزائر: يُعاد للخلف ويُدعى للتسجيل (المركز والطبيب يحتاجان رقمه). تُستدعى من initState.
-void gate(BuildContext c) => WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (app.registered || !c.mounted) return;
-      final nav = Navigator.of(c);
-      nav.pop();
-      final ok = await confirm(nav.context, 'سجّل رقمك أولاً', 'نحتاج رقم هاتفك ليتواصل معك المركز والطبيب بخصوص حجزك. التسجيل مرة واحدة فقط.', yes: 'تسجيل الآن', no: 'لاحقاً', danger: false);
-      if (ok && nav.mounted) nav.push(MaterialPageRoute(builder: (_) => const LoginScreen()));
-    });
+/// يسمح للزائر باستعراض الصفحات، ويطلب التسجيل فقط عند تنفيذ إجراء يحتاج حساباً.
+Future<bool> requireRegistration(BuildContext c) async {
+  if (app.registered) return true;
+  final ok = await confirm(c, 'سجّل رقمك أولاً', 'نحتاج حسابك ورقم هاتفك لإرسال الطلب وربطه بك. التسجيل مرة واحدة فقط.', yes: 'تسجيل الآن', no: 'لاحقاً', danger: false);
+  if (ok && c.mounted) {
+    Navigator.push(c, MaterialPageRoute(builder: (_) => const LoginScreen()));
+  }
+  return false;
+}
 
 // ───────────────────────── إنشاء حساب / دخول بمفتاح المرور (بدون بريد وبدون رمز تحقق) ─────────────────────────
 /// شاشة واحدة بوضعين: «حساب جديد» و«لدي حساب».
@@ -4977,7 +4978,6 @@ class _ConfirmState extends State<ConfirmBookingScreen> {
   @override
   void initState() {
     super.initState();
-    gate(context);
   }
 
   @override
@@ -5111,7 +5111,8 @@ class _PaymentState extends State<PaymentScreen> {
     }
   }
 
-  void pay() {
+  Future<void> pay() async {
+    if (!await requireRegistration(context)) return;
     setState(() => busy = true);
     Future.delayed(const Duration(milliseconds: 900), () {
       if (!mounted) return;
@@ -5436,7 +5437,6 @@ class _BedFormState extends State<BedFormScreen> {
   @override
   void initState() {
     super.initState();
-    gate(context);
   }
 
   @override
@@ -5446,7 +5446,8 @@ class _BedFormState extends State<BedFormScreen> {
     super.dispose();
   }
 
-  void submit() {
+  Future<void> submit() async {
+    if (!await requireRegistration(context)) return;
     setState(() {
       eName = nm.text.trim().length < 3 ? 'أدخل اسم المريض' : null;
       ePhone = normPhone(ph.text) == null ? 'أدخل رقم تواصل صحيح' : null;
@@ -5693,7 +5694,6 @@ class _HomeRequestState extends State<HomeRequestScreen> {
   @override
   void initState() {
     super.initState();
-    gate(context);
   }
 
   @override
@@ -5711,7 +5711,8 @@ class _HomeRequestState extends State<HomeRequestScreen> {
     return s;
   }
 
-  void submit() {
+  Future<void> submit() async {
+    if (!await requireRegistration(context)) return;
     final isDoc = widget.doctor;
     if (sel.isEmpty) {
       snack(context, isDoc ? 'اختر التخصص أولاً' : 'اختر خدمة تمريضية واحدة على الأقل');
@@ -5791,7 +5792,6 @@ class _LabState extends State<LabScreen> {
   @override
   void initState() {
     super.initState();
-    gate(context);
   }
 
   @override
@@ -5913,7 +5913,8 @@ class _LabConfirmState extends State<LabConfirmScreen> {
   bool busy = false;
   static const visit = 500;
 
-  void confirmOrder() {
+  Future<void> confirmOrder() async {
+    if (!await requireRegistration(context)) return;
     setState(() => busy = true);
     Future.delayed(const Duration(milliseconds: 700), () {
       if (!mounted) return;
@@ -7681,7 +7682,6 @@ class _FollowUpsState extends State<FollowUpsScreen> {
   @override
   void initState() {
     super.initState();
-    gate(context); // المتابعة للمسجّلين فقط
   }
 
   bool match(FollowUp f, int c) => switch (c) {
@@ -7828,7 +7828,6 @@ class _FollowCodeState extends State<FollowCodeScreen> {
   @override
   void initState() {
     super.initState();
-    gate(context);
   }
 
   @override
@@ -7841,6 +7840,7 @@ class _FollowCodeState extends State<FollowCodeScreen> {
 
   Future<void> submit() async {
     if (!ready || busy) return;
+    if (!await requireRegistration(context)) return;
     FocusScope.of(context).unfocus();
     setState(() {
       err = null;
