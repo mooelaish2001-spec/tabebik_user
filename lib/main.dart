@@ -7250,8 +7250,7 @@ class PrescriptionsScreen extends StatelessWidget {
               for (final m in r.$3) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const Padding(padding: EdgeInsets.only(top: 6), child: Icon(Icons.circle, size: 7, color: kRed)), gapW(10), Expanded(child: Text(m, style: t(12.5, w: FontWeight.w500, c: kSub, h: 1.6)))])),
               gap(10),
               OutBtn('نسخ الوصفة', icon: Icons.content_copy_rounded, height: 42, onTap: () {
-                Clipboard.setData(ClipboardData(text: '${r.$1}\n${r.$3.join('
-')}'));
+                Clipboard.setData(ClipboardData(text: '${r.$1}\n${r.$3.join('\n')}'));
                 snack(context, 'تم نسخ الوصفة', ok: true);
               }),
             ]),
@@ -7304,8 +7303,7 @@ class LabResultsScreen extends StatelessWidget {
   Widget build(BuildContext context) => RedPage(
         title: 'نتائج التحاليل',
         bottomBar: btnBar(context, 'تحميل PDF', () => fakeDownload(context, 'نتائج التحاليل'), icon: Icons.download_rounded, alt: 'مشاركة (نسخ)', onAlt: () {
-          Clipboard.setData(ClipboardData(text: rows.map((r) => '${r.$1}: ${r.$2} ${r.$3} (${r.$4})').join('
-')));
+          Clipboard.setData(ClipboardData(text: rows.map((r) => '${r.$1}: ${r.$2} ${r.$3} (${r.$4})').join('\n')));
           snack(context, 'تم نسخ النتائج للمشاركة', ok: true);
         }),
         body: ListView(padding: const EdgeInsets.all(16), children: [
