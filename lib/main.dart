@@ -3173,27 +3173,15 @@ class _LoginState extends State<LoginScreen> {
       err = null;
     });
     if (nameErr != null || phone == null) return;
-    if (kPasskeyAuthEnabled && !Fb.on) {
-      setState(() => err = 'لا يوجد اتصال بخدمة الحسابات. تأكد من الإنترنت ثم حاول مجدداً.');
-      return;
-    }
+
     setState(() => busy = true);
     try {
-      if (!kPasskeyAuthEnabled) {
-        // TEMP demo: local account only; no Passkey or PIN ceremony.
-        app.createAccount(phone, name);
-        app.ping();
-        await celebrate('تم إنشاء حساب تجريبي', 'أهلاً بك يا ${app.first}، يمكنك الآن تجربة التطبيق.');
-        return;
-      }
-      final pin = await requestSecurityPin(context, confirm: true);
-      if (pin.isEmpty) return;
-      await passkey.registerAccount(displayName: name, phone: phone, pin: pin);
+      // TEMP demo mode: local account only; Passkey and Firebase auth are disabled.
       app.createAccount(phone, name);
       app.ping();
-      await celebrate('تم إنشاء حسابك', 'أهلاً بك يا ${app.first}، لنبدأ رحلتك الصحية.');
+      await celebrate('تم إنشاء حساب تجريبي', 'أهلاً بك يا ${app.first}، يمكنك الآن تجربة التطبيق.');
     } catch (e) {
-      if (mounted) setState(() => err = e is PasskeyAuthException ? e.message : 'تعذر إنشاء الحساب. تأكد من الإنترنت ومن تفعيل قفل الشاشة أو البصمة على جهازك.');
+      if (mounted) setState(() => err = 'تعذر إنشاء الحساب التجريبي. حاول مرة أخرى.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -3202,36 +3190,20 @@ class _LoginState extends State<LoginScreen> {
   Future<void> signIn() async {
     if (busy) return;
     FocusScope.of(context).unfocus();
-    if (kPasskeyAuthEnabled && !Fb.on) {
-      setState(() => err = 'لا يوجد اتصال بخدمة الحسابات. تأكد من الإنترنت ثم حاول مجدداً.');
-      return;
-    }
     setState(() {
       busy = true;
       err = null;
     });
     try {
-      if (!kPasskeyAuthEnabled) {
-        app.restore();
-        if (!app.registered) {
-          setState(() => err = 'لا يوجد حساب تجريبي محفوظ على هذا الجهاز. اختر «حساب جديد» أولاً.');
-          return;
-        }
-        await celebrate('أهلاً بعودتك', app.first);
+      // TEMP demo mode: restore the locally saved account without Passkey.
+      app.restore();
+      if (!app.registered) {
+        setState(() => err = 'لا يوجد حساب تجريبي محفوظ على هذا الجهاز. اختر «حساب جديد» أولاً.');
         return;
-      }
-      await passkey.signIn(requestPin: () {
-        if (!mounted) return Future.value('');
-        return requestSecurityPin(context);
-      });
-      final found = await app.afterSignIn();
-      if (!found) {
-        await Fb.signOut();
-        throw const PasskeyAuthException('لم نعثر على ملف حسابك. اختر «حساب جديد» لإنشاء حساب، أو تواصل مع الدعم.');
       }
       await celebrate('أهلاً بعودتك', app.first);
     } catch (e) {
-      if (mounted) setState(() => err = e is PasskeyAuthException ? e.message : 'تعذر تسجيل الدخول. اختر مفتاح المرور المرتبط بحسابك ثم أدخل الـ PIN.');
+      if (mounted) setState(() => err = 'تعذر تسجيل الدخول التجريبي. حاول مرة أخرى.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
