@@ -28,6 +28,7 @@ dependencies:
   cloud_firestore: ^5.5.0
   firebase_storage: ^12.3.6
   image_picker: ^1.1.2
+  shared_preferences: ^2.5.3
   firebase_app_check: ^0.3.2
 
 dev_dependencies:
