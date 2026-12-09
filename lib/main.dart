@@ -2151,28 +2151,65 @@ class Catalog {
       clinics.add(cl);
       byId[cl.id] = cl;
     }
+
+    // الملف العام الموثّق هو المصدر الأحدث، وبيانات العضوية المضمّنة
+    // تتيح عرض بطاقة رمادية لمن أضافه المركز ولم يسجّل/يُوثّق بعد.
+    final profileBy = <String, Map<String, dynamic>>{};
+    for (final d in _d) {
+      final lic = _s(d, 'id');
+      if (lic.isNotEmpty) profileBy[lic] = d;
+    }
     final worksBy = <String, List<Work>>{};
     for (final m in _m) {
       final st = _s(m, 'status');
-      if (st == 'removed') continue;
+      if (st != 'active' && st != 'invitedByCenter') continue;
       final lic = _s(m, 'lic');
+      if (lic.isEmpty) continue;
+
+      final embedded = m['doc'] is Map
+          ? Map<String, dynamic>.from(m['doc'] as Map)
+          : <String, dynamic>{};
+      if (!profileBy.containsKey(lic) && embedded.isNotEmpty) {
+        profileBy[lic] = embedded;
+      }
+
       var cid = _s(m, 'centerId');
-      if (st == 'offApp' || !byId.containsKey(cid)) {
-        // مكان عمل خارج المنصة (أو مركز غير معتمد): بطاقة رمادية بالاسم والهاتف والسعر.
+      if (!byId.containsKey(cid)) {
+        // مركز غير موجود في الدليل المعتمد: نعرض مكان العمل ببطاقة رمادية فقط.
         final oc = Clinic(_s(m, 'centerName'), _s(m, 'place'), '', '', _s(m, 'centerPhone'), '—', '', id: 'o_${_s(m, 'id')}', city: _s(m, 'city').isEmpty ? 'الخرطوم' : _s(m, 'city'), hood: _s(m, 'hood'), registered: false);
         clinics.add(oc);
         byId[oc.id] = oc;
         cid = oc.id;
       }
+      final p = profileBy[lic] ?? embedded;
+      final verified = p['verified'] == true;
       final days = <int>{for (final x in ((m['days'] ?? const []) as List)) (x as num).toInt()};
-      (worksBy[lic] ??= <Work>[]).add(Work(cid, _i(m, 'fee'), days, _i(m, 'from'), _i(m, 'to'), active: st == 'active' && (m['on'] ?? true) == true));
+      final bookable = st == 'active' && verified && (m['on'] ?? true) == true && (m['accepting'] ?? true) == true && p['accepting'] != false;
+      (worksBy[lic] ??= <Work>[]).add(Work(cid, _i(m, 'fee'), days, _i(m, 'from'), _i(m, 'to'), active: bookable));
     }
+
     final docs = <Doctor>[], hold = <Doctor>[];
-    for (final d in _d) {
-      final lic = _s(d, 'id');
+    for (final entry in profileBy.entries) {
+      final lic = entry.key;
+      final d = entry.value;
       final ws = worksBy[lic] ?? const <Work>[];
-      if (ws.isEmpty) continue; // لا أماكن عمل ← لا يظهر للمرضى
-      (d['accepting'] == false ? hold : docs).add(Doctor(_s(d, 'name'), _s(d, 'spec'), '—', 0, '', reg: lic, sub: canonSub(_s(d, 'sub')), grade: _i(d, 'grade').clamp(0, 2).toInt(), quals: _s(d, 'quals'), exp: _i(d, 'exp'), female: (d['female'] ?? false) as bool, about: _s(d, 'bio'), works: ws));
+      if (ws.isEmpty) continue;
+      final doctor = Doctor(
+        _s(d, 'name'),
+        _s(d, 'spec'),
+        '—',
+        0,
+        '',
+        reg: lic,
+        sub: canonSub(_s(d, 'sub')),
+        grade: _i(d, 'grade').clamp(0, 2).toInt(),
+        quals: _s(d, 'quals'),
+        exp: _i(d, 'exp'),
+        female: (d['female'] ?? false) as bool,
+        about: _s(d, 'bio'),
+        works: ws,
+      );
+      (d['accepting'] == false ? hold : docs).add(doctor);
     }
     docs.sort((a, b) => a.name.compareTo(b.name));
     kClinics = clinics;
