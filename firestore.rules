@@ -216,8 +216,10 @@ service cloud.firestore {
     }
 
     match /memberships/{membershipId} {
+      // تظهر عضويات دعوة المركز في دليل المرضى كبطاقات رمادية فقط؛
+      // منطق الحجز في التطبيق وقواعد إنشاء الحجز يشترطان عضوية active موثّقة.
       allow read: if (
-        resource.data.status == 'active'
+        resource.data.status in ['active', 'invitedByCenter']
       )
       || (resource.data.centerId is string && centerMember(resource.data.centerId))
       || doctorOwner(resource.data.lic)
