@@ -111,6 +111,10 @@ class Fb {
   /// المراكز المعتمدة فقط (status == 1).
   static Stream<List<Map<String, dynamic>>> centers() => _watch(_db.collection('centers').where('status', isEqualTo: 1));
 
+  /// إعدادات الخدمات العامة التي يديرها صاحب المنصة من Firebase Console.
+  static Stream<Map<String, dynamic>?> watchAppSettings(String documentId) =>
+      _db.collection('appSettings').doc(documentId).snapshots().map((d) => d.exists ? _row(d) : null).handleError((_) {});
+
   /// الأطباء الموثَّقون فقط.
   static Stream<List<Map<String, dynamic>>> doctors() => _watch(_db.collection('doctors').where('verified', isEqualTo: true));
 
