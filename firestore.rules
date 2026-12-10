@@ -12,26 +12,67 @@ service cloud.firestore {
         : null;
     }
 
+    // عضويات المركز تُحفظ بمفتاح البريد الإلكتروني، مع دعم السجلات القديمة ذات مفتاح الهاتف.
     function centerMember(centerId) {
-      return signedIn()
-        && phoneNumber() != null
-        && exists(/databases/$(database)/documents/centerMembers/$(phoneNumber()))
-        && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.centerId == centerId
-        && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.active == true
-        && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.uid == request.auth.uid;
+      return signedIn() && (
+        (
+          request.auth.token.email != null
+          && exists(/databases/$(database)/documents/centerMembers/$(request.auth.token.email))
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.centerId == centerId
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.active == true
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.uid == request.auth.uid
+        )
+        || (
+          phoneNumber() != null
+          && exists(/databases/$(database)/documents/centerMembers/$(phoneNumber()))
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.centerId == centerId
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.active == true
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.uid == request.auth.uid
+        )
+      );
     }
 
     function centerManager(centerId) {
-      return centerMember(centerId)
-        && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.role == 0;
+      return signedIn() && (
+        (
+          request.auth.token.email != null
+          && exists(/databases/$(database)/documents/centerMembers/$(request.auth.token.email))
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.centerId == centerId
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.active == true
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.role == 0
+        )
+        || (
+          phoneNumber() != null
+          && exists(/databases/$(database)/documents/centerMembers/$(phoneNumber()))
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.centerId == centerId
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.active == true
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.role == 0
+        )
+      );
     }
 
     function canManageBookings(centerId) {
-      return centerMember(centerId)
-        && (
-          get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.role == 0
-          || get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.perms.hasAny([0])
-        );
+      return signedIn() && (
+        centerManager(centerId)
+        || (
+          request.auth.token.email != null
+          && exists(/databases/$(database)/documents/centerMembers/$(request.auth.token.email))
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.centerId == centerId
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.active == true
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/centerMembers/$(request.auth.token.email)).data.perms.hasAny([0])
+        )
+        || (
+          phoneNumber() != null
+          && exists(/databases/$(database)/documents/centerMembers/$(phoneNumber()))
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.centerId == centerId
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.active == true
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/centerMembers/$(phoneNumber())).data.perms.hasAny([0])
+        )
+      );
     }
 
     function doctorOwner(lic) {
@@ -109,10 +150,14 @@ service cloud.firestore {
         || (signedIn() && resource.data.managerUid == request.auth.uid)
         || centerMember(centerId);
 
+      // Support center registrations created by either email-based or phone-based manager accounts.
       allow create: if signedIn()
         && request.resource.data.managerUid == request.auth.uid
-        && request.resource.data.managerPhone == phoneNumber()
-        && request.resource.data.status == 0;
+        && request.resource.data.status == 0
+        && (
+          request.resource.data.managerEmail == request.auth.token.email
+          || request.resource.data.managerPhone == phoneNumber()
+        );
 
       allow update: if centerManager(centerId)
         && (
@@ -140,7 +185,9 @@ service cloud.firestore {
 
     match /centerMembers/{memberPhone} {
       allow read: if signedIn() && (
-        memberPhone == phoneNumber()
+        memberPhone == request.auth.token.email
+        || memberPhone == phoneNumber()
+        || resource.data.email == request.auth.token.email
         || centerMember(resource.data.centerId)
       );
 
@@ -152,15 +199,30 @@ service cloud.firestore {
           && request.resource.data.role == 0
           && getAfter(/databases/$(database)/documents/centers/$(request.resource.data.centerId)).data.managerUid == request.auth.uid
         )
+        || (
+          request.auth.token.email != null
+          && memberPhone == request.auth.token.email
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.role == 0
+          && getAfter(/databases/$(database)/documents/centers/$(request.resource.data.centerId)).data.managerUid == request.auth.uid
+        )
         || (request.resource.data.centerId is string && centerManager(request.resource.data.centerId))
       );
 
       allow update: if signedIn() && (
         (
+          resource.data.email == request.auth.token.email
+          && resource.data.uid == ''
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'email'])
+        )
+        || (
           centerManager(resource.data.centerId)
           && (request.resource.data.status != 'active' || approvedCenter(resource.data.centerId))
           && request.resource.data.centerId == resource.data.centerId
-          && request.resource.data.phone == memberPhone
+          && request.resource.data.phone == resource.data.phone
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'role', 'perms', 'active'
           ])
@@ -174,6 +236,7 @@ service cloud.firestore {
     match /doctors/{lic} {
       allow read: if (resource.data.verified == true)
         || (signedIn() && resource.data.uid == request.auth.uid)
+        || doctorPasskeyOwner(lic)
         || doctorPhoneOwner(lic)
         || (resource.data.createdBy is string
           && resource.data.createdBy != ''
@@ -200,7 +263,7 @@ service cloud.firestore {
         || (
           signedIn()
           && resource.data.uid == ''
-          && doctorPhoneOwner(lic)
+          && doctorPasskeyOwner(lic)
           && request.resource.data.uid == request.auth.uid
         )
       )
@@ -239,13 +302,12 @@ service cloud.firestore {
     }
 
     match /memberships/{membershipId} {
-      // تظهر عضويات دعوة المركز في دليل المرضى كبطاقات رمادية فقط؛
-      // منطق الحجز في التطبيق وقواعد إنشاء الحجز يشترطان عضوية active موثّقة.
       allow read: if (
         resource.data.status in ['active', 'invitedByCenter']
       )
       || (resource.data.centerId is string && centerMember(resource.data.centerId))
       || doctorOwner(resource.data.lic)
+      || (resource.data.status == 'invitedByCenter' && doctorPasskeyOwner(resource.data.lic))
       || doctorPhoneOwner(resource.data.lic);
 
       allow create: if signedIn() && (
