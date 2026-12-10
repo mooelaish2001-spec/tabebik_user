@@ -1173,6 +1173,7 @@ Future<void> main() async {
     doctors = [];
     kClinics = [];
     Catalog.start();
+    ServiceControl.instance.start();
     // جلسة باقية ← نفتح الحساب المخزّن فوراً (حتى بلا إنترنت) ثم نحدّثه من Firestore. لا جلسة ← نمسح أي نسخة قديمة.
     if (Fb.uid != null) {
       app.restore();
@@ -2220,6 +2221,27 @@ class Catalog {
 }
 
 final app = AppState();
+
+/// Live platform-wide service switches stored in appSettings/services.
+/// Missing keys default to enabled to preserve the existing app behaviour.
+class ServiceControl extends ChangeNotifier {
+  ServiceControl._();
+  static final ServiceControl instance = ServiceControl._();
+  StreamSubscription<Map<String, dynamic>?>? _sub;
+  Map<String, dynamic> _values = {};
+
+  bool enabled(String key) => _values[key] is bool ? _values[key] as bool : true;
+  String message(String key) => (_values['${key}Message'] ?? 'هذه الخدمة متوقفة حالياً، يرجى المحاولة لاحقاً.').toString();
+
+  void start() {
+    _sub?.cancel();
+    if (!Fb.on) return;
+    _sub = Fb.watchAppSettings('services').listen((row) {
+      _values = row ?? {};
+      notifyListeners();
+    });
+  }
+}
 
 // ═════════════════════════════════════════════════════════════════════════
 //  المتابعة (Follow-up) — جهة المريض (نظير «المتابعة» في تطبيق الطبيب)
@@ -4713,7 +4735,7 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([app, fu]),
+        animation: Listenable.merge([app, fu, ServiceControl.instance]),
         builder: (c, _) => Scaffold(
           backgroundColor: kBg,
           body: Column(children: [
@@ -4730,10 +4752,10 @@ class HomeScreen extends StatelessWidget {
                   crossAxisSpacing: 14,
                   childAspectRatio: 1.08,
                   children: [
-                    service(c, Icons.medical_services_rounded, kRed, kTint, 'حجز طبيب', 'احجز موعدك مع أفضل الأطباء', const DoctorListScreen()),
-                    service(c, Icons.bed_rounded, kBlue, kBlueBg, 'حجز سرير', 'ICU - HDU - CCU وغيرها', const BedScreen()),
-                    service(c, Icons.emergency_rounded, kOrange, kOrangeBg, 'إسعاف', 'طلب إسعاف سريع', const AmbulanceScreen()),
-                    service(c, Icons.home_rounded, kTeal, kTealBg, 'خدمة منزلية', 'طبيب - ممرض - معمل', const HomeCentersScreen()),
+                    if (ServiceControl.instance.enabled('doctorBooking')) service(c, Icons.medical_services_rounded, kRed, kTint, 'حجز طبيب', 'احجز موعدك مع أفضل الأطباء', const DoctorListScreen()),
+                    if (ServiceControl.instance.enabled('beds')) service(c, Icons.bed_rounded, kBlue, kBlueBg, 'حجز سرير', 'ICU - HDU - CCU وغيرها', const BedScreen()),
+                    if (ServiceControl.instance.enabled('ambulance')) service(c, Icons.emergency_rounded, kOrange, kOrangeBg, 'إسعاف', 'طلب إسعاف سريع', const AmbulanceScreen()),
+                    if (ServiceControl.instance.enabled('homeServices')) service(c, Icons.home_rounded, kTeal, kTealBg, 'خدمة منزلية', 'طبيب - ممرض - معمل', const HomeCentersScreen()),
                   ],
                 ),
                 gap(14),
@@ -4779,9 +4801,32 @@ class _SearchState extends State<SearchScreen> {
   static const popular = ['باطنية', 'أطفال', 'قلب', 'تحاليل', 'إسعاف', 'سرير'];
 
   @override
+  void initState() {
+    super.initState();
+    ServiceControl.instance.addListener(_serviceSettingsChanged);
+  }
+
+  void _serviceSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    ServiceControl.instance.removeListener(_serviceSettingsChanged);
     ctl.dispose();
     super.dispose();
+  }
+
+  bool serviceAvailable(int index) {
+    final s = ServiceControl.instance;
+    return switch (index) {
+      0 => s.enabled('doctorBooking'),
+      1 => s.enabled('beds'),
+      2 => s.enabled('ambulance'),
+      3 => s.enabled('homeServices'),
+      4 => s.enabled('homeServices') && s.enabled('homeLab'),
+      _ => false,
+    };
   }
 
   Widget screenFor(int k) => switch (k) {
@@ -4802,7 +4847,8 @@ class _SearchState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     final ds = q.isEmpty ? <Doctor>[] : doctors.where((d) => d.name.contains(q) || d.spec.contains(q) || d.sub.contains(q) || d.places.contains(q)).toList();
     final cs = q.isEmpty ? <Clinic>[] : kClinics.where((c) => c.name.contains(q) || c.place.contains(q)).toList();
-    final ss = q.isEmpty ? <int>[] : [for (var i = 0; i < services.length; i++) if (services[i].$2.contains(q) || services[i].$3.contains(q)) i];
+    final availableServices = [for (var i = 0; i < services.length; i++) if (serviceAvailable(i)) i];
+    final ss = q.isEmpty ? <int>[] : [for (final i in availableServices) if (services[i].$2.contains(q) || services[i].$3.contains(q)) i];
     final none = q.isNotEmpty && ds.isEmpty && cs.isEmpty && ss.isEmpty;
     return RedPage(
       title: 'بحث',
@@ -4825,7 +4871,7 @@ class _SearchState extends State<SearchScreen> {
                   ],
                   if (q.isEmpty || ss.isNotEmpty) ...[
                     if (q.isNotEmpty) sec('الخدمات'),
-                    for (final i in (q.isEmpty ? [for (var k = 0; k < services.length; k++) k] : ss))
+                    for (final i in (q.isEmpty ? availableServices : ss))
                       Tap(
                         onTap: () => go(context, screenFor(services[i].$4)),
                         scale: .98,
@@ -5685,7 +5731,7 @@ class BedScreen extends StatefulWidget {
 class _BedState extends State<BedScreen> {
   int chip = 0;
   static const types = ['الكل', 'CCU', 'HDU', 'ICU', 'عادية'];
-  List<Hospital> get list => kHospitals.where((h) => chip == 0 || h.beds.any((b) => b.type == types[chip])).toList();
+  List<Hospital> get list => kHospitals.where((h) => h.beds.any((b) => ServiceControl.instance.enabled(switch (b.type) { 'ICU' => 'bedICU', 'HDU' => 'bedHDU', 'CCU' => 'bedCCU', _ => 'bedRegular' })) && (chip == 0 || h.beds.any((b) => b.type == types[chip] && ServiceControl.instance.enabled(switch (b.type) { 'ICU' => 'bedICU', 'HDU' => 'bedHDU', 'CCU' => 'bedCCU', _ => 'bedRegular' })))).toList();
 
   Widget hospital(BuildContext c, Hospital h) {
     final minP = h.beds.map((b) => b.price).reduce((a, b) => a < b ? a : b);
@@ -5722,7 +5768,9 @@ class _BedState extends State<BedScreen> {
     return RedPage(
       title: 'حجز سرير',
       nav: const AppNav(),
-      body: Column(children: [
+      body: !ServiceControl.instance.enabled('beds')
+          ? Center(child: EmptyState(Icons.bed_rounded, 'الخدمة متوقفة حالياً', ServiceControl.instance.message('beds')))
+          : Column(children: [
         gap(16),
         FilterChips(types, sel: chip, onChanged: (v) => setState(() => chip = v)),
         Expanded(
@@ -5743,14 +5791,33 @@ class HospitalScreen extends StatefulWidget {
 }
 
 class _HospitalState extends State<HospitalScreen> {
-  late int sel = widget.h.beds.indexWhere((b) => b.avail > 0);
+  late int sel = widget.h.beds.indexWhere((b) =>
+      b.avail > 0 &&
+      ServiceControl.instance.enabled(switch (b.type) {
+        'ICU' => 'bedICU',
+        'HDU' => 'bedHDU',
+        'CCU' => 'bedCCU',
+        _ => 'bedRegular',
+      }));
 
   @override
   Widget build(BuildContext context) {
     final h = widget.h;
+    final availableIndices = [
+      for (var i = 0; i < h.beds.length; i++)
+        if (ServiceControl.instance.enabled(switch (h.beds[i].type) {
+          'ICU' => 'bedICU',
+          'HDU' => 'bedHDU',
+          'CCU' => 'bedCCU',
+          _ => 'bedRegular',
+        })) i,
+    ];
+    final selectedIndex = availableIndices.contains(sel)
+        ? sel
+        : (availableIndices.isEmpty ? -1 : availableIndices.first);
     return RedPage(
       title: h.name,
-      bottomBar: btnBar(context, sel < 0 ? 'لا توجد أسرّة متاحة' : 'احجز ${h.beds[sel].type}', () => go(context, BedFormScreen(h, h.beds[sel])), enabled: sel >= 0),
+      bottomBar: btnBar(context, selectedIndex < 0 ? 'لا توجد أسرّة متاحة' : 'احجز ${h.beds[selectedIndex].type}', () => go(context, BedFormScreen(h, h.beds[selectedIndex])), enabled: selectedIndex >= 0),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(24),
@@ -5770,7 +5837,7 @@ class _HospitalState extends State<HospitalScreen> {
         gap(14),
         Row(children: [Expanded(child: two(h.name, h.place)), const Icon(Icons.star_rounded, color: kGold, size: 22), const SizedBox(width: 4), Text(h.rating, style: t(14, c: kSub))]),
         sec('اختر نوع السرير'),
-        for (var i = 0; i < h.beds.length; i++)
+        for (final i in availableIndices)
           Opacity(
             opacity: h.beds[i].avail > 0 ? 1 : .55,
             child: Tap(
@@ -5957,7 +6024,7 @@ class _HomeCentersState extends State<HomeCentersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final l = list;
+    final l = ServiceControl.instance.enabled('homeServices') ? list : <HomeCenter>[];
     return RedPage(
       title: 'مراكز الخدمة المنزلية',
       nav: const AppNav(),
@@ -5967,7 +6034,7 @@ class _HomeCentersState extends State<HomeCentersScreen> {
         Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: Row(children: [Text('${l.length} مركز', style: t(12.5, w: FontWeight.w600, c: kGrey))])),
         Expanded(
           child: l.isEmpty
-              ? EmptyState(Icons.search_off_rounded, 'لا توجد مراكز مطابقة', 'غيّر البحث أو الفلتر وحاول مرة أخرى.', btn: 'مسح البحث', onTap: reset)
+              ? EmptyState(Icons.search_off_rounded, ServiceControl.instance.enabled('homeServices') ? 'لا توجد مراكز مطابقة' : 'الخدمة متوقفة حالياً', ServiceControl.instance.enabled('homeServices') ? 'غيّر البحث أو الفلتر وحاول مرة أخرى.' : ServiceControl.instance.message('homeServices'), btn: ServiceControl.instance.enabled('homeServices') ? 'مسح البحث' : null, onTap: reset)
               : ListView(padding: const EdgeInsets.all(16), children: [for (final h in l) centerCard(context, h)]),
         ),
       ]),
@@ -6029,9 +6096,10 @@ class HomeServicesScreen extends StatelessWidget {
         nav: const AppNav(),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 12), children: [
           if (ct != null) ...[centerHeader(ct), sec('الخدمات المنزلية المتوفرة')],
-          if (ct == null || ct.doctor) service(context, Icons.medical_services_rounded, kRed, 'زيارة طبيب للمنزل', 'استشارة وفحص في منزلك', const HomeRequestScreen(true)),
-          if (ct == null || ct.nurse) service(context, Icons.vaccines_rounded, kBlue, 'تمريض منزلي', 'ممرض أو ممرضة لرعايتك في المنزل', const HomeRequestScreen(false)),
-          if (ct == null || ct.lab) service(context, Icons.science_rounded, kTeal, 'خدمة معمل', 'سحب عينات وإجراء التحاليل', const LabScreen()),
+          if (ServiceControl.instance.enabled('homeServices') && (ct == null || ct.doctor) && ServiceControl.instance.enabled('homeDoctor')) service(context, Icons.medical_services_rounded, kRed, 'زيارة طبيب للمنزل', 'استشارة وفحص في منزلك', const HomeRequestScreen(true)),
+          if (ServiceControl.instance.enabled('homeServices') && (ct == null || ct.nurse) && ServiceControl.instance.enabled('homeNursing')) service(context, Icons.vaccines_rounded, kBlue, 'تمريض منزلي', 'ممرض أو ممرضة لرعايتك في المنزل', const HomeRequestScreen(false)),
+          if (ServiceControl.instance.enabled('homeServices') && (ct == null || ct.lab) && ServiceControl.instance.enabled('homeLab')) service(context, Icons.science_rounded, kTeal, 'خدمة معمل', 'سحب عينات وإجراء التحاليل', const LabScreen()),
+          if (!ServiceControl.instance.enabled('homeServices') || (!ServiceControl.instance.enabled('homeDoctor') && !ServiceControl.instance.enabled('homeNursing') && !ServiceControl.instance.enabled('homeLab'))) EmptyState(Icons.home_work_rounded, 'الخدمات المنزلية متوقفة حالياً', ServiceControl.instance.message('homeServices')),
           Tap(
             onTap: () => go(context, const HomeOrdersScreen()),
             child: Container(
